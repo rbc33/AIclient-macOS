@@ -27,6 +27,11 @@ struct ChatView: View {
     /// submenus.
     @State private var modelsByProvider: [UUID: [String]] = [:]
     @State private var loadingProviderIDs: Set<UUID> = []
+    /// Why the last `/v1/models` fetch failed, per provider — shown in the
+    /// picker instead of silently falling back to just the configured model.
+    @State private var modelLoadErrors: [UUID: String] = [:]
+
+    @Environment(\.scenePhase) private var scenePhase
 
     #if os(iOS)
     /// iOS "Fotos" opens the system photo library (PhotosPicker) rather than
@@ -117,6 +122,16 @@ struct ChatView: View {
         .task(id: providerStore.providers.map(\.id)) {
             await loadAllModels()
         }
+        // Re-fetch whenever the app comes back to the foreground. On iPhone
+        // the first fetch often fails for reasons that fix themselves a moment
+        // later (the Local Network permission prompt is still on screen, the
+        // Tailscale VPN is still reconnecting…), and the system alert itself
+        // makes the app inactive → active once you answer it.
+        .onChange(of: scenePhase) {
+            if scenePhase == .active {
+                Task { await loadAllModels() }
+            }
+        }
         .sheet(isPresented: $showingWebSearchSettings) {
             WebSearchSettingsView(store: webSearchStore)
         }
@@ -199,6 +214,12 @@ struct ChatView: View {
                             providerModelMenuItems(for: provider)
                         }
                     }
+                    Divider()
+                    Button {
+                        Task { await loadAllModels() }
+                    } label: {
+                        Label("Recargar modelos", systemImage: "arrow.clockwise")
+                    }
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -235,6 +256,9 @@ struct ChatView: View {
         if loadingProviderIDs.contains(provider.id) {
             Text("Cargando modelos…")
         } else if models.isEmpty {
+            if let error = modelLoadErrors[provider.id] {
+                Text("No se pudo cargar la lista de modelos: \(error)")
+            }
             Button {
                 selectProviderAndModel(provider, modelID: provider.model)
             } label: {
@@ -395,32 +419,35 @@ struct ChatView: View {
     }
 
     /// Fetches `/v1/models` for every configured provider concurrently, so
-    /// the combined picker can show each provider's full model list in its
-    /// submenu without waiting for you to open it. Providers already loaded
-    /// or currently loading are skipped on repeat calls (e.g. after the
-    /// provider list changes elsewhere).
+    /// the combined picker can show each provider's full model list without
+    /// waiting for you to open it. Runs when the chat appears, whenever the
+    /// app returns to the foreground, and from "Recargar modelos" in the
+    /// picker. Providers already loading are skipped; a failed fetch keeps
+    /// whatever list was loaded before and records why it failed.
     private func loadAllModels() async {
-        let providers = providerStore.providers
-        let toFetch = providers.filter { !loadingProviderIDs.contains($0.id) }
+        let toFetch = providerStore.providers.filter { !loadingProviderIDs.contains($0.id) }
         guard !toFetch.isEmpty else { return }
 
         for provider in toFetch { loadingProviderIDs.insert(provider.id) }
 
-        await withTaskGroup(of: (UUID, [String]?).self) { group in
+        await withTaskGroup(of: (UUID, [String]?, String?).self) { group in
             for provider in toFetch {
                 group.addTask {
                     let apiKey = provider.hasAPIKey ? KeychainStore.apiKey(for: provider.id) : nil
                     let result = await ProviderConnectionTester.testConnection(baseURL: provider.baseURL, apiKey: apiKey)
-                    if case .success(let models) = result {
-                        return (provider.id, models)
+                    switch result {
+                    case .success(let models): return (provider.id, models, nil)
+                    case .failure(let message): return (provider.id, nil, message)
                     }
-                    return (provider.id, nil)
                 }
             }
-            for await (providerID, models) in group {
+            for await (providerID, models, error) in group {
                 loadingProviderIDs.remove(providerID)
                 if let models {
                     modelsByProvider[providerID] = models
+                    modelLoadErrors[providerID] = nil
+                } else {
+                    modelLoadErrors[providerID] = error
                 }
             }
         }
