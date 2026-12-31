@@ -29,6 +29,15 @@
       ],
       "versions": [
         {
+          "version": "1.0.1",
+          "buildVersion": "21",
+          "date": "2026-12-31",
+          "localizedDescription": "Retry loading provider models in the chat picker",
+          "downloadURL": "https://github.com/rbc33/AIclient-macOS/releases/download/v1.0.1/AIclient-1.0.1.ipa",
+          "size": 587602,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "1.0.0",
           "buildVersion": "19",
           "date": "2026-11-17",
@@ -38,11 +47,11 @@
           "minOSVersion": "17.0"
         }
       ],
-      "version": "1.0.0",
-      "versionDate": "2026-11-17",
-      "versionDescription": "Make release.sh publish only; commit and push happen beforehand",
-      "downloadURL": "https://github.com/rbc33/AIclient-macOS/releases/download/v1.0.0/AIclient-1.0.0.ipa",
-      "size": 578663
+      "version": "1.0.1",
+      "versionDate": "2026-12-31",
+      "versionDescription": "Retry loading provider models in the chat picker",
+      "downloadURL": "https://github.com/rbc33/AIclient-macOS/releases/download/v1.0.1/AIclient-1.0.1.ipa",
+      "size": 587602
     }
   ],
   "news": []
